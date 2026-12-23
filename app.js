@@ -11,8 +11,10 @@ const $ = (id) => document.getElementById(id);
 const money = (n) => (n < 0 ? "-$" : "$") +
   Math.abs(n).toLocaleString("zh-TW", { maximumFractionDigits: 2 });
 const pad = (n) => String(n).padStart(2, "0");
-const todayStr = () => { const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
 const monthOf = (dateStr) => dateStr.slice(0, 7);
 
 let state = load();
@@ -32,8 +34,10 @@ function load() {
 function saveLocal() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 function save() { saveLocal(); markPendingAndSchedulePush(); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
-function esc(s) { return String(s).replace(/[&<>"']/g,
-  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function esc(s) {
+  return String(s).replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
 function formType() {
   return document.querySelector('input[name="type"]:checked').value;
 }
@@ -42,7 +46,7 @@ function fillCategoryOptions() {
   $("category").innerHTML = state.categories[type]
     .map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
   const all = [...new Set([...state.categories.expense, ...state.categories.income,
-    ...state.transactions.map((t) => t.category)])];
+  ...state.transactions.map((t) => t.category)])];
   const prev = $("filterCategory").value;
   $("filterCategory").innerHTML = '<option value="">全部分類</option>' +
     all.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
@@ -73,7 +77,7 @@ function renderList(txs) {
   const rows = txs.filter((t) =>
     (!ft || t.type === ft) && (!fc || t.category === fc) &&
     (!q || t.note.toLowerCase().includes(q) ||
-     t.category.toLowerCase().includes(q)))
+      t.category.toLowerCase().includes(q)))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   $("emptyState").hidden = rows.length > 0;
   $("txList").innerHTML = rows.map((t) => `
@@ -109,9 +113,11 @@ function renderTrend() {
     const d = new Date(y, m - 1 - i, 1);
     const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
     const txs = state.transactions.filter((t) => monthOf(t.date) === key);
-    cols.push({ key,
+    cols.push({
+      key,
       income: txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0),
-      expense: txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0) });
+      expense: txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0)
+    });
   }
   const max = Math.max(1, ...cols.flatMap((c) => [c.income, c.expense]));
   $("trend").innerHTML = cols.map((c) => `
@@ -138,8 +144,10 @@ $("txForm").addEventListener("submit", (e) => {
   const category = $("customCategory").value.trim() || $("category").value;
   if (!(amount > 0) || !category || !$("date").value) return;
   if (!state.categories[type].includes(category)) state.categories[type].push(category);
-  const data = { type, amount, category, date: $("date").value,
-                 note: $("note").value.trim() };
+  const data = {
+    type, amount, category, date: $("date").value,
+    note: $("note").value.trim()
+  };
   if (editingId) {
     const t = state.transactions.find((x) => x.id === editingId);
     if (t) Object.assign(t, data);
@@ -186,9 +194,11 @@ function shiftMonth(delta) {
 $("prevMonth").addEventListener("click", () => shiftMonth(-1));
 $("nextMonth").addEventListener("click", () => shiftMonth(1));
 $("thisMonth").addEventListener("click", () => {
-  currentMonth = todayStr().slice(0, 7); render(); });
+  currentMonth = todayStr().slice(0, 7); render();
+});
 $("monthInput").addEventListener("change", (e) => {
-  if (e.target.value) { currentMonth = e.target.value; render(); } });
+  if (e.target.value) { currentMonth = e.target.value; render(); }
+});
 
 function download(name, content, type) {
   const a = document.createElement("a");
@@ -227,6 +237,45 @@ $("clearAll").addEventListener("click", () => {
 resetForm();
 render();
 
+/* ---------- 頁籤切換 ---------- */
+(function initTabs() {
+  const tabs = [...document.querySelectorAll('.tablist [role="tab"]')];
+  const panels = [...document.querySelectorAll('.tabpanels > [role="tabpanel"]')];
+  function selectTab(target, moveFocus) {
+    for (const tab of tabs) {
+      const selected = tab === target;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    for (const panel of panels) {
+      const active = panel.getAttribute("aria-labelledby") === target.id;
+      if (active) panel.removeAttribute("hidden");
+      else panel.setAttribute("hidden", "until-found");
+    }
+    if (moveFocus) {
+      target.focus();
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => selectTab(tab, false));
+    tab.addEventListener("keydown", (e) => {
+      const next = e.key === "ArrowRight" ? (i + 1) % tabs.length :
+        e.key === "ArrowLeft" ? (i - 1 + tabs.length) % tabs.length :
+          e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : -1;
+      if (next < 0) return;
+      e.preventDefault();
+      selectTab(tabs[next], true);
+    });
+  });
+  panels.forEach((panel) => {
+    panel.addEventListener("beforematch", () => {
+      const tab = $(panel.getAttribute("aria-labelledby"));
+      if (tab) selectTab(tab, false);
+    });
+  });
+})();
+
 /* ---------- GitHub Gist 同步 ----------
    API 依 GitHub 官方文件：POST /gists 建立（public:false = secret gist）、
    GET /gists/{id} 讀取、PATCH /gists/{id} 更新，Authorization: Bearer <token>。
@@ -250,27 +299,32 @@ function setSyncStatus(msg, kind) {
   el.className = "sync-status" + (kind ? " " + kind : "");
 }
 function envelope() {
-  return { app: "daily-ledger", version: 1,
-           updatedAt: new Date().toISOString(),
-           transactions: state.transactions, categories: state.categories };
+  return {
+    app: "daily-ledger", version: 1,
+    updatedAt: new Date().toISOString(),
+    transactions: state.transactions, categories: state.categories
+  };
 }
 function validEnvelope(d) {
   return d && Array.isArray(d.transactions) && d.categories &&
     Array.isArray(d.categories.expense) && Array.isArray(d.categories.income);
 }
 async function gh(path, options = {}) {
-  const res = await fetch(API + path, { ...options, headers: {
-    "Accept": "application/vnd.github+json",
-    "Authorization": "Bearer " + syncCfg.token,
-    "X-GitHub-Api-Version": "2026-03-10",
-    ...(options.body ? { "Content-Type": "application/json" } : {}),
-    ...(options.headers || {}) } });
+  const res = await fetch(API + path, {
+    ...options, headers: {
+      "Accept": "application/vnd.github+json",
+      "Authorization": "Bearer " + syncCfg.token,
+      "X-GitHub-Api-Version": "2026-03-10",
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {})
+    }
+  });
   if (!res.ok) {
     let detail = "";
-    try { detail = (await res.json()).message || ""; } catch (e) {}
+    try { detail = (await res.json()).message || ""; } catch (e) { }
     const hint = res.status === 401 ? "token 無效或已過期" :
       res.status === 404 ? "找不到 Gist，或 token 沒有 Gists 權限" :
-      res.status === 403 ? "權限不足或 API 速率限制" : detail;
+        res.status === 403 ? "權限不足或 API 速率限制" : detail;
     throw new Error(`GitHub API ${res.status}：${hint}`);
   }
   return res.status === 204 ? null : res.json();
@@ -281,8 +335,11 @@ async function readRemote() {
   if (!file) throw new Error(`Gist 裡找不到 ${GIST_FILENAME}`);
   let content = file.content;
   if (file.truncated || content == null) {
-    const res = await fetch(file.raw_url, { headers: {
-      "Authorization": "Bearer " + syncCfg.token } });
+    const res = await fetch(file.raw_url, {
+      headers: {
+        "Authorization": "Bearer " + syncCfg.token
+      }
+    });
     if (!res.ok) throw new Error("讀取 Gist 原始檔案失敗");
     content = await res.text();
   }
@@ -319,7 +376,7 @@ async function pushToGist(manual) {
     /* 寫入前先抓最新版，避免覆蓋另一台裝置的修改 */
     const remote = await readRemote();
     if (remote.updatedAt && syncCfg.remoteUpdatedAt &&
-        remote.updatedAt !== syncCfg.remoteUpdatedAt) {
+      remote.updatedAt !== syncCfg.remoteUpdatedAt) {
       const overwrite = confirm(
         "偵測到 Gist 上有其他裝置更新的版本。\n" +
         "按「確定」用這台裝置的資料覆蓋 Gist；按「取消」改用 Gist 的版本（本機未同步修改會被取代）。");
@@ -332,8 +389,11 @@ async function pushToGist(manual) {
     const env = envelope();
     await gh(`/gists/${encodeURIComponent(syncCfg.gistId)}`, {
       method: "PATCH",
-      body: JSON.stringify({ description: GIST_DESCRIPTION,
-        files: { [GIST_FILENAME]: { content: JSON.stringify(env, null, 2) } } }) });
+      body: JSON.stringify({
+        description: GIST_DESCRIPTION,
+        files: { [GIST_FILENAME]: { content: JSON.stringify(env, null, 2) } }
+      })
+    });
     syncCfg.remoteUpdatedAt = env.updatedAt;
     syncCfg.pending = false;
     syncCfg.lastSyncedAt = new Date().toLocaleString("zh-TW");
@@ -356,8 +416,10 @@ async function pullFromGist(manual) {
         "本機有未同步的修改，Gist 上也有較新的版本。\n" +
         "按「確定」用 Gist 版本取代本機；按「取消」保留本機並推送覆蓋 Gist。");
       syncing = false;
-      if (useRemote) { adoptRemote(remote);
-        setSyncStatus("已載入 Gist 上的最新版本。", "ok"); }
+      if (useRemote) {
+        adoptRemote(remote);
+        setSyncStatus("已載入 Gist 上的最新版本。", "ok");
+      }
       else await pushToGist(manual);
       return;
     }
@@ -393,9 +455,13 @@ async function connectGist() {
         setSyncStatus("找到既有的記帳 Gist，載入中…");
       } else {
         const env = envelope();
-        const created = await gh("/gists", { method: "POST",
-          body: JSON.stringify({ description: GIST_DESCRIPTION, public: false,
-            files: { [GIST_FILENAME]: { content: JSON.stringify(env, null, 2) } } }) });
+        const created = await gh("/gists", {
+          method: "POST",
+          body: JSON.stringify({
+            description: GIST_DESCRIPTION, public: false,
+            files: { [GIST_FILENAME]: { content: JSON.stringify(env, null, 2) } }
+          })
+        });
         syncCfg.gistId = created.id;
         syncCfg.remoteUpdatedAt = env.updatedAt;
         syncCfg.pending = false;
@@ -410,8 +476,8 @@ async function connectGist() {
     const localDiffers = state.transactions.length > 0 &&
       JSON.stringify(state.transactions) !== JSON.stringify(remote.transactions);
     if (localDiffers && !confirm(
-        "Gist 上已有記帳資料，本機也有不同的資料。\n" +
-        "按「確定」用 Gist 資料取代本機；按「取消」用本機資料覆蓋 Gist。")) {
+      "Gist 上已有記帳資料，本機也有不同的資料。\n" +
+      "按「確定」用 Gist 資料取代本機；按「取消」用本機資料覆蓋 Gist。")) {
       syncCfg.remoteUpdatedAt = remote.updatedAt; saveSyncCfg();
       await pushToGist(true);
       return;
@@ -440,7 +506,7 @@ function parseEnv(text) {
     if (!m) continue;
     let v = m[2].trim();
     if ((v.startsWith('"') && v.endsWith('"')) ||
-        (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
     out[m[1]] = v;
   }
   return out;
