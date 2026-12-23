@@ -61,9 +61,13 @@ function renderCategoryChips() {
   const type = formType();
   const selected = $("category").value;
   const isCustom = !$("customCategory").hidden;
-  $("categoryChips").innerHTML = state.categories[type].map((c) =>
-    `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${!isCustom && selected === c}">${esc(c)}</button>`
-  ).join("") + `<button type="button" class="chip custom-toggle" data-custom="1" aria-pressed="${isCustom}">+ 自訂</button>`;
+  const canDel = state.categories[type].length > 1;
+  $("categoryChips").innerHTML = state.categories[type].map((c) => {
+    const chip = `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${!isCustom && selected === c}">${esc(c)}</button>`;
+    return canDel
+      ? `<span class="chip-wrap">${chip}<button type="button" class="chip-del" data-del-cat="${esc(c)}" aria-label="刪除分類 ${esc(c)}" title="刪除分類">×</button></span>`
+      : chip;
+  }).join("") + `<button type="button" class="chip custom-toggle" data-custom="1" aria-pressed="${isCustom}">+ 自訂</button>`;
 }
 
 function monthTxs() {
@@ -212,6 +216,23 @@ function resetForm() {
 $("categoryChips").addEventListener("click", (e) => {
   const btn = e.target.closest("button");
   if (!btn) return;
+  if (btn.dataset.delCat) {
+    const type = formType();
+    const cat = btn.dataset.delCat;
+    const idx = state.categories[type].indexOf(cat);
+    if (idx < 0) return;
+    state.categories[type].splice(idx, 1);
+    save();
+    fillCategoryOptions();
+    showToast(`已刪除分類：${cat}`, () => {
+      if (!state.categories[type].includes(cat)) {
+        state.categories[type].splice(Math.min(idx, state.categories[type].length), 0, cat);
+        save();
+        fillCategoryOptions();
+      }
+    });
+    return;
+  }
   if (btn.dataset.custom) {
     $("customCategory").hidden = false;
     $("customCategory").focus();

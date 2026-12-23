@@ -497,6 +497,12 @@ label,
   gap: 0.45rem;
 }
 
+.chip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .chip {
   padding: 0.38rem 0.78rem;
   font-size: 0.86rem;
@@ -505,6 +511,47 @@ label,
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line);
+}
+
+.chip-del {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  line-height: 1;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.chip-wrap:hover .chip-del,
+.chip-wrap:focus-within .chip-del {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chip-del:hover {
+  background: var(--expense);
+  border-color: var(--expense);
+  color: #fff;
+}
+
+@media (hover: none) {
+  .chip-del {
+    opacity: 0.9;
+    pointer-events: auto;
+  }
 }
 
 .chip:hover {
