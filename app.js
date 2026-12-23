@@ -43,14 +43,27 @@ function formType() {
 }
 function fillCategoryOptions() {
   const type = formType();
-  $("category").innerHTML = state.categories[type]
+  const cats = state.categories[type];
+  const prevCat = $("category").value;
+  $("category").innerHTML = cats
     .map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  if (cats.includes(prevCat)) $("category").value = prevCat;
+  renderCategoryChips();
+
   const all = [...new Set([...state.categories.expense, ...state.categories.income,
   ...state.transactions.map((t) => t.category)])];
   const prev = $("filterCategory").value;
   $("filterCategory").innerHTML = '<option value="">全部分類</option>' +
     all.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
   $("filterCategory").value = prev;
+}
+function renderCategoryChips() {
+  const type = formType();
+  const selected = $("category").value;
+  const isCustom = !$("customCategory").hidden;
+  $("categoryChips").innerHTML = state.categories[type].map((c) =>
+    `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${!isCustom && selected === c}">${esc(c)}</button>`
+  ).join("") + `<button type="button" class="chip custom-toggle" data-custom="1" aria-pressed="${isCustom}">+ 自訂</button>`;
 }
 
 function monthTxs() {
@@ -64,12 +77,26 @@ function render() {
     .reduce((s, t) => s + t.amount, 0);
   const expense = txs.filter((t) => t.type === "expense")
     .reduce((s, t) => s + t.amount, 0);
+  const balance = income - expense;
   $("sumIncome").textContent = money(income);
   $("sumExpense").textContent = money(expense);
-  $("sumBalance").textContent = money(income - expense);
+  $("sumBalance").textContent = money(balance);
+  const balCard = document.querySelector(".card.balance");
+  balCard.classList.toggle("positive", balance > 0);
+  balCard.classList.toggle("negative", balance < 0);
   renderList(txs);
   renderStats(txs);
   renderTrend();
+}
+function formatDateHeading(dateStr) {
+  const today = todayStr();
+  const d = new Date(dateStr + "T00:00:00");
+  const yest = new Date(today + "T00:00:00");
+  yest.setDate(yest.getDate() - 1);
+  const yestStr = `${yest.getFullYear()}-${pad(yest.getMonth() + 1)}-${pad(yest.getDate())}`;
+  const weekday = ["日", "一", "二", "三", "四", "五", "六"][d.getDay()];
+  const tag = dateStr === today ? " · 今天" : dateStr === yestStr ? " · 昨天" : "";
+  return `${dateStr}（${weekday}）${tag}`;
 }
 function renderList(txs) {
   const q = $("search").value.trim().toLowerCase();
@@ -80,31 +107,62 @@ function renderList(txs) {
       t.category.toLowerCase().includes(q)))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   $("emptyState").hidden = rows.length > 0;
-  $("txList").innerHTML = rows.map((t) => `
-    <li class="tx">
-      <div class="main"><div class="cat">${esc(t.category)}</div>
-      <div class="meta">${t.date}${t.note ? " · " + esc(t.note) : ""}</div></div>
-      <div class="amt ${t.type}">${t.type === "income" ? "+" : "-"}${money(t.amount)}</div>
-      <div class="ops">
-        <button type="button" data-edit="${t.id}">編輯</button>
-        <button type="button" data-del="${t.id}">刪除</button>
-      </div>
-    </li>`).join("");
+  const net = rows.reduce((s, t) => s + (t.type === "income" ? t.amount : -t.amount), 0);
+  $("listSummary").textContent = rows.length
+    ? `${rows.length} 筆 · 淨額 ${net >= 0 ? "+" : ""}${money(net)}` : "";
+  if (!rows.length) { $("txList").innerHTML = ""; return; }
+
+  const groups = new Map();
+  for (const t of rows) {
+    if (!groups.has(t.date)) groups.set(t.date, []);
+    groups.get(t.date).push(t);
+  }
+  $("txList").innerHTML = [...groups.entries()].map(([date, items]) => {
+    const dayNet = items.reduce((s, t) => s + (t.type === "income" ? t.amount : -t.amount), 0);
+    return `
+      <section class="tx-group">
+        <div class="tx-group-header">
+          <span>${formatDateHeading(date)}</span>
+          <span class="tx-group-sum">${dayNet >= 0 ? "+" : ""}${money(dayNet)}</span>
+        </div>
+        <ul class="tx-list">
+          ${items.map((t) => `
+            <li class="tx">
+              <div class="main">
+                <div class="cat">${esc(t.category)}</div>
+                ${t.note ? `<div class="meta">${esc(t.note)}</div>` : ""}
+              </div>
+              <div class="amt ${t.type}">${t.type === "income" ? "+" : "-"}${money(t.amount)}</div>
+              <div class="ops">
+                <button type="button" data-edit="${t.id}" aria-label="編輯 ${esc(t.category)}">編輯</button>
+                <button type="button" data-del="${t.id}" aria-label="刪除 ${esc(t.category)}">刪除</button>
+              </div>
+            </li>`).join("")}
+        </ul>
+      </section>`;
+  }).join("");
 }
 function renderStats(txs) {
   const groups = {};
+  const typeTotals = { income: 0, expense: 0 };
   for (const t of txs) {
+    typeTotals[t.type] += t.amount;
     const k = t.type + "|" + t.category;
     groups[k] = groups[k] || { type: t.type, category: t.category, total: 0 };
     groups[k].total += t.amount;
   }
   const rows = Object.values(groups).sort((a, b) => b.total - a.total);
   const max = Math.max(1, ...rows.map((r) => r.total));
-  $("categoryStats").innerHTML = rows.length ? rows.map((r) => `
-    <div class="stat-row"><span>${esc(r.category)}</span>
+  $("categoryStats").innerHTML = rows.length ? rows.map((r) => {
+    const base = typeTotals[r.type] || 1;
+    const pct = Math.round((r.total / base) * 100);
+    return `
+    <div class="stat-row">
+      <span class="stat-cat" title="${esc(r.category)}">${esc(r.category)}</span>
       <div class="bar ${r.type}"><i style="width:${(r.total / max) * 100}%"></i></div>
-      <span class="val">${r.type === "income" ? "+" : "-"}${money(r.total)}</span>
-    </div>`).join("") : '<p class="empty">本月尚無資料。</p>';
+      <span class="val"><span class="pct">${pct}%</span>${r.type === "income" ? "+" : "-"}${money(r.total)}</span>
+    </div>`;
+  }).join("") : '<p class="empty">本月尚無資料。</p>';
 }
 function renderTrend() {
   const [y, m] = currentMonth.split("-").map(Number);
@@ -121,10 +179,21 @@ function renderTrend() {
   }
   const max = Math.max(1, ...cols.flatMap((c) => [c.income, c.expense]));
   $("trend").innerHTML = cols.map((c) => `
-    <div class="col"><div class="bars">
-      <div class="b inc" title="收入 ${money(c.income)}" style="height:${(c.income / max) * 110}px"></div>
-      <div class="b exp" title="支出 ${money(c.expense)}" style="height:${(c.expense / max) * 110}px"></div>
+    <div class="col${c.key === currentMonth ? " active" : ""}"><div class="bars">
+      <div class="b inc" title="${c.key} 收入 ${money(c.income)}" style="height:${(c.income / max) * 110}px"></div>
+      <div class="b exp" title="${c.key} 支出 ${money(c.expense)}" style="height:${(c.expense / max) * 110}px"></div>
     </div><span class="lab">${c.key.slice(2)}</span></div>`).join("");
+}
+
+let toastTimer = null;
+function showToast(msg, onUndo) {
+  $("toastMsg").textContent = msg;
+  const undoBtn = $("toastUndo");
+  undoBtn.hidden = !onUndo;
+  undoBtn.onclick = onUndo ? () => { clearTimeout(toastTimer); $("toast").hidden = true; onUndo(); } : null;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, onUndo ? 5000 : 2800);
 }
 
 function resetForm() {
@@ -132,22 +201,41 @@ function resetForm() {
   $("txForm").reset();
   document.querySelector('input[name="type"][value="expense"]').checked = true;
   $("date").value = todayStr();
+  $("customCategory").hidden = true;
   $("formTitle").textContent = "記一筆";
   $("submitBtn").textContent = "新增";
   $("cancelEdit").hidden = true;
+  $("editHint").hidden = true;
+  $("formPanel").classList.remove("editing");
   fillCategoryOptions();
 }
+$("categoryChips").addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  if (btn.dataset.custom) {
+    $("customCategory").hidden = false;
+    $("customCategory").focus();
+  } else if (btn.dataset.cat) {
+    $("category").value = btn.dataset.cat;
+    $("customCategory").hidden = true;
+    $("customCategory").value = "";
+    if (!$("amount").value) $("amount").focus();
+  }
+  renderCategoryChips();
+});
 $("txForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const type = formType();
   const amount = Number($("amount").value);
-  const category = $("customCategory").value.trim() || $("category").value;
+  const custom = $("customCategory").hidden ? "" : $("customCategory").value.trim();
+  const category = custom || $("category").value;
   if (!(amount > 0) || !category || !$("date").value) return;
   if (!state.categories[type].includes(category)) state.categories[type].push(category);
   const data = {
     type, amount, category, date: $("date").value,
     note: $("note").value.trim()
   };
+  const wasEditing = Boolean(editingId);
   if (editingId) {
     const t = state.transactions.find((x) => x.id === editingId);
     if (t) Object.assign(t, data);
@@ -158,31 +246,55 @@ $("txForm").addEventListener("submit", (e) => {
   currentMonth = monthOf(data.date);
   resetForm();
   render();
+  showToast(wasEditing ? `已更新：${category} ${money(amount)}` : `已新增：${category} ${money(amount)}`);
+  if (!wasEditing) $("amount").focus();
 });
 $("txList").addEventListener("click", (e) => {
-  const editId = e.target.dataset.edit, delId = e.target.dataset.del;
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const editId = btn.dataset.edit, delId = btn.dataset.del;
   if (editId) {
     const t = state.transactions.find((x) => x.id === editId);
     if (!t) return;
     editingId = t.id;
     document.querySelector(`input[name="type"][value="${t.type}"]`).checked = true;
+    $("customCategory").hidden = true;
     fillCategoryOptions();
     $("amount").value = t.amount; $("date").value = t.date;
     $("category").value = t.category; $("customCategory").value = "";
+    renderCategoryChips();
     $("note").value = t.note;
     $("formTitle").textContent = "編輯紀錄";
     $("submitBtn").textContent = "儲存";
     $("cancelEdit").hidden = false;
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    $("editHint").hidden = false;
+    $("formPanel").classList.add("editing");
+    $("formPanel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("amount").focus();
   }
-  if (delId && confirm("確定刪除這筆紀錄？")) {
-    state.transactions = state.transactions.filter((x) => x.id !== delId);
+  if (delId) {
+    const idx = state.transactions.findIndex((x) => x.id === delId);
+    if (idx < 0) return;
+    const removed = state.transactions[idx];
+    state.transactions.splice(idx, 1);
+    if (editingId === delId) resetForm();
     save(); render();
+    showToast(`已刪除：${removed.category} ${money(removed.amount)}`, () => {
+      state.transactions.splice(Math.min(idx, state.transactions.length), 0, removed);
+      save(); render();
+    });
   }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && editingId) resetForm();
 });
 $("cancelEdit").addEventListener("click", resetForm);
 document.querySelectorAll('input[name="type"]').forEach((r) =>
-  r.addEventListener("change", fillCategoryOptions));
+  r.addEventListener("change", () => {
+    $("customCategory").hidden = true;
+    $("customCategory").value = "";
+    fillCategoryOptions();
+  }));
 ["search", "filterType", "filterCategory"].forEach((id) =>
   $(id).addEventListener("input", render));
 function shiftMonth(delta) {
@@ -274,6 +386,7 @@ render();
       if (tab) selectTab(tab, false);
     });
   });
+  $("syncBadge").addEventListener("click", () => selectTab($("tab-settings"), true));
 })();
 
 /* ---------- GitHub Gist 同步 ----------
@@ -297,6 +410,12 @@ function setSyncStatus(msg, kind) {
   const el = $("syncStatus");
   el.textContent = msg;
   el.className = "sync-status" + (kind ? " " + kind : "");
+  const badge = $("syncBadge");
+  badge.className = "sync-badge" + (kind ? " " + kind : "");
+  $("syncBadgeText").textContent = !gistConfigured() ? "本機模式" :
+    kind === "ok" ? "已同步" :
+      kind === "err" ? "同步失敗" :
+        kind === "warn" ? "待同步" : "同步中…";
 }
 function envelope() {
   return {

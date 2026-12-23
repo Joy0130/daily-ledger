@@ -13,11 +13,16 @@
 
 <body>
   <header class="topbar">
-    <h1>💰 日常收支記帳</h1>
-    <div class="month-nav">
-      <button id="prevMonth" type="button" aria-label="上個月">‹</button>
+    <div class="brand">
+      <h1>💰 日常收支記帳</h1>
+      <button id="syncBadge" type="button" class="sync-badge" title="檢視或設定 Gist 同步">
+        <span id="syncBadgeText">設定</span>
+      </button>
+    </div>
+    <div class="month-nav" role="group" aria-label="月份切換">
+      <button id="prevMonth" type="button" class="icon-btn" aria-label="上個月">‹</button>
       <input id="monthInput" type="month" aria-label="選擇月份">
-      <button id="nextMonth" type="button" aria-label="下個月">›</button>
+      <button id="nextMonth" type="button" class="icon-btn" aria-label="下個月">›</button>
       <button id="thisMonth" type="button" class="ghost">本月</button>
     </div>
   </header>
@@ -37,23 +42,28 @@
             <article class="card expense"><span>本月支出</span><strong id="sumExpense">$0</strong></article>
           </section>
 
-          <section class="panel" aria-label="新增或編輯紀錄">
-            <h2 id="formTitle">記一筆</h2>
+          <section id="formPanel" class="panel" aria-label="新增或編輯紀錄">
+            <div class="panel-head">
+              <h2 id="formTitle">記一筆</h2>
+              <span id="editHint" class="edit-hint" hidden>編輯模式 · Esc 取消</span>
+            </div>
             <form id="txForm">
               <div class="type-toggle" role="radiogroup" aria-label="收支類型">
-                <label><input type="radio" name="type" value="expense" checked> 支出</label>
-                <label><input type="radio" name="type" value="income"> 收入</label>
+                <label class="type-expense"><input type="radio" name="type" value="expense" checked> 支出</label>
+                <label class="type-income"><input type="radio" name="type" value="income"> 收入</label>
               </div>
               <div class="grid2">
                 <label>金額<input id="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required
                     placeholder="例如 250"></label>
                 <label>日期<input id="date" type="date" required></label>
-                <label>分類
-                  <select id="category"></select>
-                </label>
-                <label>自訂分類（選填）<input id="customCategory" type="text" placeholder="填了就用這個分類"></label>
               </div>
-              <label>備註<input id="note" type="text" placeholder="例如：午餐、捷運月票"></label>
+              <div class="field-group">
+                <span class="field-label">分類</span>
+                <div id="categoryChips" class="cat-chips" role="group" aria-label="快速選擇分類"></div>
+                <select id="category" class="sr-only" tabindex="-1" aria-hidden="true"></select>
+                <input id="customCategory" type="text" placeholder="輸入自訂分類名稱…" hidden>
+              </div>
+              <label class="note-field">備註<input id="note" type="text" placeholder="例如：午餐、捷運月票"></label>
               <div class="actions">
                 <button type="submit" class="primary" id="submitBtn">新增</button>
                 <button type="button" id="cancelEdit" class="ghost" hidden>取消編輯</button>
@@ -62,11 +72,14 @@
           </section>
 
           <section class="panel" aria-label="明細">
-            <h2>明細</h2>
+            <div class="panel-head">
+              <h2>明細</h2>
+              <span id="listSummary" class="list-summary"></span>
+            </div>
             <div class="filters">
               <input id="search" type="search" placeholder="搜尋備註或分類…">
               <select id="filterType" aria-label="篩選類型">
-                <option value="">全部</option>
+                <option value="">全部類型</option>
                 <option value="income">收入</option>
                 <option value="expense">支出</option>
               </select>
@@ -74,64 +87,71 @@
                 <option value="">全部分類</option>
               </select>
             </div>
-            <ul id="txList" class="tx-list"></ul>
+            <div id="txList" class="tx-groups"></div>
             <p id="emptyState" class="empty">這個月還沒有紀錄，記下第一筆吧。</p>
           </section>
 
-          <section class="panel" aria-label="分類統計">
-            <h2>分類統計（本月）</h2>
-            <div id="categoryStats"></div>
+          <div class="analytics-grid">
+            <section class="panel" aria-label="分類統計">
+              <h2>分類統計（本月）</h2>
+              <div id="categoryStats"></div>
+            </section>
+
+            <section class="panel" aria-label="近六個月趨勢">
+              <h2>近六個月趨勢</h2>
+              <div id="trend" class="trend"></div>
+              <p class="legend"><span class="dot income-dot"></span>收入 <span class="dot expense-dot"></span>支出</p>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden="until-found">
+        <div class="tab-stack">
+          <section class="panel" aria-label="Gist 同步設定">
+            <h2>☁️ Gist 同步設定</h2>
+            <p class="hint">貼上你自己的 GitHub token 後，記帳資料會存到你帳號下的一個 secret Gist
+              （<code>ledger.json</code>），電腦與手機用同一組 token 就能同步同一份帳。
+              Token 只存在這台裝置瀏覽器的 localStorage，不會寫進程式碼或 repo。
+              第一次使用：只填 token、Gist ID 留空，按「連線 / 建立 Gist」即可自動建立或找到既有帳本；
+              也可以把填好的本機 <code>.env</code> 用「匯入 .env 檔」載入（檔案只在瀏覽器解析，不上傳）。</p>
+            <div class="grid2">
+              <label>GitHub Token<input id="gistToken" type="password" autocomplete="off"
+                  placeholder="github_pat_… 或 ghp_…"></label>
+              <label>Gist ID（選填）<input id="gistId" type="text" autocomplete="off" placeholder="留空自動建立 / 尋找"></label>
+            </div>
+            <p id="syncStatus" class="sync-status" role="status">尚未設定 Gist 同步，資料只存在這台裝置。</p>
+            <div class="actions">
+              <button type="button" id="connectGist" class="primary">連線 / 建立 Gist</button>
+              <label class="file-btn">匯入 .env 檔<input id="importEnv" type="file" accept=".env,text/plain"
+                  hidden></label>
+              <button type="button" id="syncNow" class="ghost">立即同步</button>
+              <button type="button" id="disconnectGist" class="danger">解除連線</button>
+            </div>
           </section>
 
-              <section class="panel" aria-label="近六個月趨勢">
-                <h2>近六個月趨勢</h2>
-                <div id="trend" class="trend"></div>
-                <p class="legend"><span class="dot income-dot"></span>收入 <span class="dot expense-dot"></span>支出</p>
-              </section>
+          <section class="panel" aria-label="資料管理">
+            <h2>資料管理</h2>
+            <p class="hint">本機 localStorage 會保留一份快取：沒網路或同步失敗時資料不會遺失，
+              恢復連線後會自動再同步。換裝置前也建議匯出 JSON 備份。</p>
+            <div class="actions">
+              <button type="button" id="exportJson" class="ghost">匯出 JSON 備份</button>
+              <button type="button" id="exportCsv" class="ghost">匯出 CSV</button>
+              <label class="file-btn">匯入 JSON<input id="importJson" type="file" accept="application/json,.json"
+                  hidden></label>
+              <button type="button" id="clearAll" class="danger">清除全部資料</button>
             </div>
+          </section>
         </div>
-
-            <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden="until-found">
-              <div class="tab-stack">
-                <section class="panel" aria-label="Gist 同步設定">
-                  <h2>☁️ Gist 同步設定</h2>
-                  <p class="hint">貼上你自己的 GitHub token 後，記帳資料會存到你帳號下的一個 secret Gist
-                    （<code>ledger.json</code>），電腦與手機用同一組 token 就能同步同一份帳。
-                    Token 只存在這台裝置瀏覽器的 localStorage，不會寫進程式碼或 repo。
-                    第一次使用：只填 token、Gist ID 留空，按「連線 / 建立 Gist」即可自動建立或找到既有帳本；
-                    也可以把填好的本機 <code>.env</code> 用「匯入 .env 檔」載入（檔案只在瀏覽器解析，不上傳）。</p>
-                  <div class="grid2">
-                    <label>GitHub Token<input id="gistToken" type="password" autocomplete="off"
-                        placeholder="github_pat_… 或 ghp_…"></label>
-                    <label>Gist ID（選填）<input id="gistId" type="text" autocomplete="off"
-                        placeholder="留空自動建立 / 尋找"></label>
-                  </div>
-                  <p id="syncStatus" class="sync-status" role="status">尚未設定 Gist 同步，資料只存在這台裝置。</p>
-                  <div class="actions">
-                    <button type="button" id="connectGist" class="primary">連線 / 建立 Gist</button>
-                    <label class="file-btn">匯入 .env 檔<input id="importEnv" type="file" accept=".env,text/plain"
-                        hidden></label>
-                    <button type="button" id="syncNow" class="ghost">立即同步</button>
-                    <button type="button" id="disconnectGist" class="danger">解除連線</button>
-                  </div>
-                </section>
-
-                <section class="panel" aria-label="資料管理">
-                  <h2>資料管理</h2>
-                  <p class="hint">本機 localStorage 會保留一份快取：沒網路或同步失敗時資料不會遺失，
-                    恢復連線後會自動再同步。換裝置前也建議匯出 JSON 備份。</p>
-                  <div class="actions">
-                    <button type="button" id="exportJson" class="ghost">匯出 JSON 備份</button>
-                    <button type="button" id="exportCsv" class="ghost">匯出 CSV</button>
-                    <label class="file-btn">匯入 JSON<input id="importJson" type="file" accept="application/json,.json"
-                        hidden></label>
-                    <button type="button" id="clearAll" class="danger">清除全部資料</button>
-                  </div>
-                </section>
-              </div>
-            </div>
       </div>
+    </div>
   </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+    <span id="toastMsg"></span>
+    <button id="toastUndo" type="button" class="toast-action" hidden>復原</button>
+  </div>
+
   <footer>日常收支記帳 · GitHub Pages 靜態網頁 · 資料同步於 GitHub Gist</footer>
   <script src="./app.js"></script>
 </body>
