@@ -1,0 +1,476 @@
+"use strict";
+/* 日常收支記帳 — GitHub Pages 靜態前端 + GitHub Gist 同步。
+   資料主存於使用者自己的 secret Gist（ledger.json），localStorage 為本機快取/離線備援。
+   Token 只由使用者在設定介面輸入並存於 localStorage，切勿寫死在程式碼。 */
+const STORAGE_KEY = "daily-ledger-v1";
+const DEFAULT_CATEGORIES = {
+  expense: ["餐飲", "交通", "購物", "娛樂", "居住", "醫療", "教育", "其他支出"],
+  income: ["薪資", "獎金", "投資", "其他收入"],
+};
+const $ = (id) => document.getElementById(id);
+const money = (n) => (n < 0 ? "-$" : "$") +
+  Math.abs(n).toLocaleString("zh-TW", { maximumFractionDigits: 2 });
+const pad = (n) => String(n).padStart(2, "0");
+const todayStr = () => { const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const monthOf = (dateStr) => dateStr.slice(0, 7);
+
+let state = load();
+let currentMonth = todayStr().slice(0, 7);
+let editingId = null;
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data.transactions) && data.categories) return data;
+    }
+  } catch (e) { /* 資料損壞時以空白帳本開始 */ }
+  return { transactions: [], categories: structuredClone(DEFAULT_CATEGORIES) };
+}
+function saveLocal() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function save() { saveLocal(); markPendingAndSchedulePush(); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function esc(s) { return String(s).replace(/[&<>"']/g,
+  (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function formType() {
+  return document.querySelector('input[name="type"]:checked').value;
+}
+function fillCategoryOptions() {
+  const type = formType();
+  $("category").innerHTML = state.categories[type]
+    .map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  const all = [...new Set([...state.categories.expense, ...state.categories.income,
+    ...state.transactions.map((t) => t.category)])];
+  const prev = $("filterCategory").value;
+  $("filterCategory").innerHTML = '<option value="">全部分類</option>' +
+    all.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  $("filterCategory").value = prev;
+}
+
+function monthTxs() {
+  return state.transactions.filter((t) => monthOf(t.date) === currentMonth);
+}
+function render() {
+  $("monthInput").value = currentMonth;
+  fillCategoryOptions();
+  const txs = monthTxs();
+  const income = txs.filter((t) => t.type === "income")
+    .reduce((s, t) => s + t.amount, 0);
+  const expense = txs.filter((t) => t.type === "expense")
+    .reduce((s, t) => s + t.amount, 0);
+  $("sumIncome").textContent = money(income);
+  $("sumExpense").textContent = money(expense);
+  $("sumBalance").textContent = money(income - expense);
+  renderList(txs);
+  renderStats(txs);
+  renderTrend();
+}
+function renderList(txs) {
+  const q = $("search").value.trim().toLowerCase();
+  const ft = $("filterType").value, fc = $("filterCategory").value;
+  const rows = txs.filter((t) =>
+    (!ft || t.type === ft) && (!fc || t.category === fc) &&
+    (!q || t.note.toLowerCase().includes(q) ||
+     t.category.toLowerCase().includes(q)))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  $("emptyState").hidden = rows.length > 0;
+  $("txList").innerHTML = rows.map((t) => `
+    <li class="tx">
+      <div class="main"><div class="cat">${esc(t.category)}</div>
+      <div class="meta">${t.date}${t.note ? " · " + esc(t.note) : ""}</div></div>
+      <div class="amt ${t.type}">${t.type === "income" ? "+" : "-"}${money(t.amount)}</div>
+      <div class="ops">
+        <button type="button" data-edit="${t.id}">編輯</button>
+        <button type="button" data-del="${t.id}">刪除</button>
+      </div>
+    </li>`).join("");
+}
+function renderStats(txs) {
+  const groups = {};
+  for (const t of txs) {
+    const k = t.type + "|" + t.category;
+    groups[k] = groups[k] || { type: t.type, category: t.category, total: 0 };
+    groups[k].total += t.amount;
+  }
+  const rows = Object.values(groups).sort((a, b) => b.total - a.total);
+  const max = Math.max(1, ...rows.map((r) => r.total));
+  $("categoryStats").innerHTML = rows.length ? rows.map((r) => `
+    <div class="stat-row"><span>${esc(r.category)}</span>
+      <div class="bar ${r.type}"><i style="width:${(r.total / max) * 100}%"></i></div>
+      <span class="val">${r.type === "income" ? "+" : "-"}${money(r.total)}</span>
+    </div>`).join("") : '<p class="empty">本月尚無資料。</p>';
+}
+function renderTrend() {
+  const [y, m] = currentMonth.split("-").map(Number);
+  const cols = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(y, m - 1 - i, 1);
+    const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    const txs = state.transactions.filter((t) => monthOf(t.date) === key);
+    cols.push({ key,
+      income: txs.filter((t) => t.type === "income").reduce((s, t) => s + t.amount, 0),
+      expense: txs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0) });
+  }
+  const max = Math.max(1, ...cols.flatMap((c) => [c.income, c.expense]));
+  $("trend").innerHTML = cols.map((c) => `
+    <div class="col"><div class="bars">
+      <div class="b inc" title="收入 ${money(c.income)}" style="height:${(c.income / max) * 110}px"></div>
+      <div class="b exp" title="支出 ${money(c.expense)}" style="height:${(c.expense / max) * 110}px"></div>
+    </div><span class="lab">${c.key.slice(2)}</span></div>`).join("");
+}
+
+function resetForm() {
+  editingId = null;
+  $("txForm").reset();
+  document.querySelector('input[name="type"][value="expense"]').checked = true;
+  $("date").value = todayStr();
+  $("formTitle").textContent = "記一筆";
+  $("submitBtn").textContent = "新增";
+  $("cancelEdit").hidden = true;
+  fillCategoryOptions();
+}
+$("txForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const type = formType();
+  const amount = Number($("amount").value);
+  const category = $("customCategory").value.trim() || $("category").value;
+  if (!(amount > 0) || !category || !$("date").value) return;
+  if (!state.categories[type].includes(category)) state.categories[type].push(category);
+  const data = { type, amount, category, date: $("date").value,
+                 note: $("note").value.trim() };
+  if (editingId) {
+    const t = state.transactions.find((x) => x.id === editingId);
+    if (t) Object.assign(t, data);
+  } else {
+    state.transactions.push({ id: uid(), ...data });
+  }
+  save();
+  currentMonth = monthOf(data.date);
+  resetForm();
+  render();
+});
+$("txList").addEventListener("click", (e) => {
+  const editId = e.target.dataset.edit, delId = e.target.dataset.del;
+  if (editId) {
+    const t = state.transactions.find((x) => x.id === editId);
+    if (!t) return;
+    editingId = t.id;
+    document.querySelector(`input[name="type"][value="${t.type}"]`).checked = true;
+    fillCategoryOptions();
+    $("amount").value = t.amount; $("date").value = t.date;
+    $("category").value = t.category; $("customCategory").value = "";
+    $("note").value = t.note;
+    $("formTitle").textContent = "編輯紀錄";
+    $("submitBtn").textContent = "儲存";
+    $("cancelEdit").hidden = false;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  if (delId && confirm("確定刪除這筆紀錄？")) {
+    state.transactions = state.transactions.filter((x) => x.id !== delId);
+    save(); render();
+  }
+});
+$("cancelEdit").addEventListener("click", resetForm);
+document.querySelectorAll('input[name="type"]').forEach((r) =>
+  r.addEventListener("change", fillCategoryOptions));
+["search", "filterType", "filterCategory"].forEach((id) =>
+  $(id).addEventListener("input", render));
+function shiftMonth(delta) {
+  const [y, m] = currentMonth.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  currentMonth = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  render();
+}
+$("prevMonth").addEventListener("click", () => shiftMonth(-1));
+$("nextMonth").addEventListener("click", () => shiftMonth(1));
+$("thisMonth").addEventListener("click", () => {
+  currentMonth = todayStr().slice(0, 7); render(); });
+$("monthInput").addEventListener("change", (e) => {
+  if (e.target.value) { currentMonth = e.target.value; render(); } });
+
+function download(name, content, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+$("exportJson").addEventListener("click", () =>
+  download("ledger-backup.json", JSON.stringify(state, null, 2), "application/json"));
+$("exportCsv").addEventListener("click", () => {
+  const cell = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = ["id,type,amount,category,date,note", ...state.transactions
+    .slice().sort((a, b) => a.date.localeCompare(b.date))
+    .map((t) => [t.id, t.type, t.amount, t.category, t.date, t.note].map(cell).join(","))];
+  download("transactions.csv", "\ufeff" + lines.join("\n"), "text/csv;charset=utf-8");
+});
+$("importJson").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!Array.isArray(data.transactions) || !data.categories) throw new Error("格式不符");
+    if (!confirm("匯入將覆蓋目前全部資料，確定嗎？")) return;
+    state = data; save(); resetForm(); render();
+    alert("匯入完成。");
+  } catch (err) { alert("匯入失敗：檔案格式不正確。"); }
+  e.target.value = "";
+});
+$("clearAll").addEventListener("click", () => {
+  if (!confirm("確定清除全部記帳資料？此動作無法復原。")) return;
+  state = { transactions: [], categories: structuredClone(DEFAULT_CATEGORIES) };
+  save(); resetForm(); render();
+});
+
+resetForm();
+render();
+
+/* ---------- GitHub Gist 同步 ----------
+   API 依 GitHub 官方文件：POST /gists 建立（public:false = secret gist）、
+   GET /gists/{id} 讀取、PATCH /gists/{id} 更新，Authorization: Bearer <token>。
+   需要 fine-grained token 的 Gists (write) 帳戶權限，或 classic token 的 gist scope。 */
+const SYNC_KEY = "daily-ledger-sync-v1";
+const GIST_FILENAME = "ledger.json";
+const GIST_DESCRIPTION = "日常收支記帳資料 (daily-ledger)";
+const API = "https://api.github.com";
+let syncCfg = loadSyncCfg();
+let pushTimer = null, syncing = false;
+
+function loadSyncCfg() {
+  try { return JSON.parse(localStorage.getItem(SYNC_KEY)) || {}; }
+  catch (e) { return {}; }
+}
+function saveSyncCfg() { localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg)); }
+function gistConfigured() { return Boolean(syncCfg.token && syncCfg.gistId); }
+function setSyncStatus(msg, kind) {
+  const el = $("syncStatus");
+  el.textContent = msg;
+  el.className = "sync-status" + (kind ? " " + kind : "");
+}
+function envelope() {
+  return { app: "daily-ledger", version: 1,
+           updatedAt: new Date().toISOString(),
+           transactions: state.transactions, categories: state.categories };
+}
+function validEnvelope(d) {
+  return d && Array.isArray(d.transactions) && d.categories &&
+    Array.isArray(d.categories.expense) && Array.isArray(d.categories.income);
+}
+async function gh(path, options = {}) {
+  const res = await fetch(API + path, { ...options, headers: {
+    "Accept": "application/vnd.github+json",
+    "Authorization": "Bearer " + syncCfg.token,
+    "X-GitHub-Api-Version": "2026-03-10",
+    ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...(options.headers || {}) } });
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.json()).message || ""; } catch (e) {}
+    const hint = res.status === 401 ? "token 無效或已過期" :
+      res.status === 404 ? "找不到 Gist，或 token 沒有 Gists 權限" :
+      res.status === 403 ? "權限不足或 API 速率限制" : detail;
+    throw new Error(`GitHub API ${res.status}：${hint}`);
+  }
+  return res.status === 204 ? null : res.json();
+}
+async function readRemote() {
+  const gist = await gh(`/gists/${encodeURIComponent(syncCfg.gistId)}`);
+  const file = gist.files && gist.files[GIST_FILENAME];
+  if (!file) throw new Error(`Gist 裡找不到 ${GIST_FILENAME}`);
+  let content = file.content;
+  if (file.truncated || content == null) {
+    const res = await fetch(file.raw_url, { headers: {
+      "Authorization": "Bearer " + syncCfg.token } });
+    if (!res.ok) throw new Error("讀取 Gist 原始檔案失敗");
+    content = await res.text();
+  }
+  const data = JSON.parse(content);
+  if (!validEnvelope(data)) throw new Error("Gist 裡的記帳資料格式不正確");
+  return data;
+}
+function adoptRemote(data) {
+  state = { transactions: data.transactions, categories: data.categories };
+  saveLocal();
+  syncCfg.remoteUpdatedAt = data.updatedAt || null;
+  syncCfg.pending = false;
+  saveSyncCfg();
+  resetForm(); render();
+}
+
+function markPendingAndSchedulePush() {
+  if (!gistConfigured()) return;
+  syncCfg.pending = true;
+  saveSyncCfg();
+  setSyncStatus("本機已儲存，準備同步到 Gist…", "warn");
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => pushToGist(false), 800);
+}
+async function pushToGist(manual) {
+  if (!gistConfigured() || syncing) return;
+  if (!navigator.onLine) {
+    setSyncStatus("目前離線，資料已存在本機，恢復連線後會自動同步。", "warn");
+    return;
+  }
+  syncing = true;
+  setSyncStatus("同步中：檢查 Gist 最新版本…");
+  try {
+    /* 寫入前先抓最新版，避免覆蓋另一台裝置的修改 */
+    const remote = await readRemote();
+    if (remote.updatedAt && syncCfg.remoteUpdatedAt &&
+        remote.updatedAt !== syncCfg.remoteUpdatedAt) {
+      const overwrite = confirm(
+        "偵測到 Gist 上有其他裝置更新的版本。\n" +
+        "按「確定」用這台裝置的資料覆蓋 Gist；按「取消」改用 Gist 的版本（本機未同步修改會被取代）。");
+      if (!overwrite) {
+        adoptRemote(remote);
+        setSyncStatus("已改用 Gist 上的最新版本。", "ok");
+        return;
+      }
+    }
+    const env = envelope();
+    await gh(`/gists/${encodeURIComponent(syncCfg.gistId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ description: GIST_DESCRIPTION,
+        files: { [GIST_FILENAME]: { content: JSON.stringify(env, null, 2) } } }) });
+    syncCfg.remoteUpdatedAt = env.updatedAt;
+    syncCfg.pending = false;
+    syncCfg.lastSyncedAt = new Date().toLocaleString("zh-TW");
+    saveSyncCfg();
+    setSyncStatus(`已同步到 Gist（${syncCfg.lastSyncedAt}）。`, "ok");
+  } catch (err) {
+    syncCfg.pending = true; saveSyncCfg();
+    setSyncStatus(`同步失敗，資料已保留在本機，稍後會再試：${err.message}`, "err");
+    if (manual) alert("同步失敗：" + err.message);
+  } finally { syncing = false; }
+}
+async function pullFromGist(manual) {
+  if (!gistConfigured() || syncing) return;
+  syncing = true;
+  setSyncStatus("同步中：從 Gist 載入…");
+  try {
+    const remote = await readRemote();
+    if (syncCfg.pending && remote.updatedAt !== syncCfg.remoteUpdatedAt) {
+      const useRemote = confirm(
+        "本機有未同步的修改，Gist 上也有較新的版本。\n" +
+        "按「確定」用 Gist 版本取代本機；按「取消」保留本機並推送覆蓋 Gist。");
+      syncing = false;
+      if (useRemote) { adoptRemote(remote);
+        setSyncStatus("已載入 Gist 上的最新版本。", "ok"); }
+      else await pushToGist(manual);
+      return;
+    }
+    adoptRemote(remote);
+    syncCfg.lastSyncedAt = new Date().toLocaleString("zh-TW");
+    saveSyncCfg();
+    setSyncStatus(`已從 Gist 載入最新資料（${syncCfg.lastSyncedAt}）。`, "ok");
+  } catch (err) {
+    setSyncStatus(`從 Gist 載入失敗，先使用本機快取：${err.message}`, "err");
+    if (manual) alert("載入失敗：" + err.message);
+  } finally { syncing = false; }
+}
+
+async function findExistingGist() {
+  const gists = await gh("/gists?per_page=100");
+  const found = gists.find((g) => g.description === GIST_DESCRIPTION &&
+    g.files && g.files[GIST_FILENAME]);
+  return found ? found.id : null;
+}
+async function connectGist() {
+  const token = $("gistToken").value.trim();
+  const gistId = $("gistId").value.trim();
+  if (!token) { alert("請先貼上 GitHub token，或匯入 .env 檔。"); return; }
+  syncCfg = { ...syncCfg, token, gistId: gistId || syncCfg.gistId || "" };
+  saveSyncCfg();
+  setSyncStatus("連線中…");
+  try {
+    if (!syncCfg.gistId) {
+      const existing = await findExistingGist();
+      if (existing) {
+        syncCfg.gistId = existing; saveSyncCfg();
+        $("gistId").value = existing;
+        setSyncStatus("找到既有的記帳 Gist，載入中…");
+      } else {
+        const env = envelope();
+        const created = await gh("/gists", { method: "POST",
+          body: JSON.stringify({ description: GIST_DESCRIPTION, public: false,
+            files: { [GIST_FILENAME]: { content: JSON.stringify(env, null, 2) } } }) });
+        syncCfg.gistId = created.id;
+        syncCfg.remoteUpdatedAt = env.updatedAt;
+        syncCfg.pending = false;
+        saveSyncCfg();
+        $("gistId").value = created.id;
+        setSyncStatus("已建立 secret Gist 並上傳目前帳本。其他裝置填同一組 token 即可同步。", "ok");
+        return;
+      }
+    }
+    /* 已有 Gist：本機有資料且與遠端不同時，讓使用者決定以哪邊為準 */
+    const remote = await readRemote();
+    const localDiffers = state.transactions.length > 0 &&
+      JSON.stringify(state.transactions) !== JSON.stringify(remote.transactions);
+    if (localDiffers && !confirm(
+        "Gist 上已有記帳資料，本機也有不同的資料。\n" +
+        "按「確定」用 Gist 資料取代本機；按「取消」用本機資料覆蓋 Gist。")) {
+      syncCfg.remoteUpdatedAt = remote.updatedAt; saveSyncCfg();
+      await pushToGist(true);
+      return;
+    }
+    adoptRemote(remote);
+    setSyncStatus("連線成功，已載入 Gist 上的帳本。", "ok");
+  } catch (err) {
+    setSyncStatus(`連線失敗：${err.message}`, "err");
+    alert("連線失敗：" + err.message);
+  }
+}
+function disconnectGist() {
+  if (!confirm("解除連線將清除這台裝置儲存的 token 與 Gist 設定（Gist 上的資料不受影響）。確定嗎？")) return;
+  syncCfg = {};
+  localStorage.removeItem(SYNC_KEY);
+  $("gistToken").value = ""; $("gistId").value = "";
+  setSyncStatus("已解除連線，資料只存在這台裝置。", "warn");
+}
+
+/* 解析使用者本機選取的 .env（KEY=value，一行一組，# 為註解）。
+   檔案只在瀏覽器前端解析，不上傳、不部署；設定存入 localStorage。 */
+function parseEnv(text) {
+  const out = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.trim().match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!m) continue;
+    let v = m[2].trim();
+    if ((v.startsWith('"') && v.endsWith('"')) ||
+        (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    out[m[1]] = v;
+  }
+  return out;
+}
+$("importEnv").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const env = parseEnv(await file.text());
+    const token = env.GITHUB_TOKEN || "";
+    if (!token) { alert(".env 裡找不到 GITHUB_TOKEN，請確認已填寫。"); return; }
+    $("gistToken").value = token;
+    if (env.GIST_ID) $("gistId").value = env.GIST_ID;
+    setSyncStatus("已匯入 .env 設定，連線中…");
+    await connectGist();
+  } catch (err) { alert("匯入 .env 失敗：" + err.message); }
+  e.target.value = "";
+});
+$("connectGist").addEventListener("click", connectGist);
+$("syncNow").addEventListener("click", () =>
+  syncCfg.pending ? pushToGist(true) : pullFromGist(true));
+$("disconnectGist").addEventListener("click", disconnectGist);
+window.addEventListener("online", () => { if (syncCfg.pending) pushToGist(false); });
+
+(function initSync() {
+  if (syncCfg.token) $("gistToken").value = syncCfg.token;
+  if (syncCfg.gistId) $("gistId").value = syncCfg.gistId;
+  if (gistConfigured()) {
+    setSyncStatus(syncCfg.pending
+      ? "有未同步的本機修改，正在同步…" : "已設定 Gist 同步，載入最新資料中…");
+    if (syncCfg.pending) pushToGist(false); else pullFromGist(false);
+  }
+})();

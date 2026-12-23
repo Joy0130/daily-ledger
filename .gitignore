@@ -1,0 +1,4 @@
+# 含 token 的本機設定，絕對不要提交或部署（GitHub Pages 檔案是公開的）
+.env
+.env.*
+!.env.example
