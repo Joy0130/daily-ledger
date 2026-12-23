@@ -134,6 +134,15 @@ button.danger {
   grid-area: 1/1
 }
 
+.tabpanels>[role="tabpanel"][hidden] {
+  pointer-events: none
+}
+
+.tabpanels>[role="tabpanel"]:not([hidden]) {
+  position: relative;
+  z-index: 1
+}
+
 .tab-stack {
   display: grid;
   gap: 1rem
