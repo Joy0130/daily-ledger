@@ -17,7 +17,7 @@
       <h1>💰 日常收支記帳</h1>
       <button id="syncBadge" type="button" class="sync-badge" title="檢視或設定 Gist 同步">
         <span class="sync-dot" aria-hidden="true"></span>
-        <span id="syncBadgeText">已同步</span>
+        <span id="syncBadgeText">本機模式</span>
       </button>
     </div>
     <div class="month-nav" role="group" aria-label="月份切換">
@@ -31,6 +31,7 @@
   <main class="layout">
     <div class="tablist" role="tablist" aria-label="功能頁籤">
       <button type="button" role="tab" id="tab-ledger" aria-selected="true" tabindex="0">記帳</button>
+      <button type="button" role="tab" id="tab-dashboard" aria-selected="false" tabindex="-1">儀表板</button>
       <button type="button" role="tab" id="tab-settings" aria-selected="false" tabindex="-1">設定</button>
     </div>
 
@@ -91,19 +92,21 @@
             <div id="txList" class="tx-groups"></div>
             <p id="emptyState" class="empty">這個月還沒有紀錄，記下第一筆吧。</p>
           </section>
+        </div>
+      </div>
 
-          <div class="analytics-grid">
-            <section class="panel" aria-label="分類統計">
-              <h2>分類統計（本月）</h2>
-              <div id="categoryStats"></div>
-            </section>
+      <div id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" hidden="until-found">
+        <div class="analytics-grid">
+          <section class="panel" aria-label="分類統計">
+            <h2>分類統計（本月）</h2>
+            <div id="categoryStats"></div>
+          </section>
 
-            <section class="panel" aria-label="近六個月趨勢">
-              <h2>近六個月趨勢</h2>
-              <div id="trend" class="trend"></div>
-              <p class="legend"><span class="dot income-dot"></span>收入 <span class="dot expense-dot"></span>支出</p>
-            </section>
-          </div>
+          <section class="panel" aria-label="近六個月趨勢">
+            <h2>近六個月趨勢</h2>
+            <div id="trend" class="trend"></div>
+            <p class="legend"><span class="dot income-dot"></span>收入 <span class="dot expense-dot"></span>支出</p>
+          </section>
         </div>
       </div>
 

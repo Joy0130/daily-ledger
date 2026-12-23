@@ -349,12 +349,28 @@ $("exportCsv").addEventListener("click", () => {
     .map((t) => [t.id, t.type, t.amount, t.category, t.date, t.note].map(cell).join(","))];
   download("transactions.csv", "\ufeff" + lines.join("\n"), "text/csv;charset=utf-8");
 });
+const isName = (v) => typeof v === "string" && v.trim() !== "";
+function isDate(v) {
+  const d = new Date(v);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+function validTx(t) {
+  return Boolean(t) && typeof t.id === "string" && /^[^"&<>]+$/.test(t.id) &&
+    (t.type === "income" || t.type === "expense") &&
+    Number.isFinite(t.amount) && t.amount > 0 &&
+    isName(t.category) && typeof t.note === "string" && isDate(t.date);
+}
+function validBackup(d) {
+  return validEnvelope(d) && d.transactions.every(validTx) &&
+    [...d.categories.expense, ...d.categories.income].every(isName) &&
+    new Set(d.transactions.map((t) => t.id)).size === d.transactions.length;
+}
 $("importJson").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.transactions) || !data.categories) throw new Error("格式不符");
+    if (!validBackup(data)) throw new Error("格式不符");
     if (!confirm("匯入將覆蓋目前全部資料，確定嗎？")) return;
     state = data; save(); resetForm(); render();
     alert("匯入完成。");
