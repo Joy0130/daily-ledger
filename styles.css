@@ -441,6 +441,38 @@ label,
   margin-bottom: 0.8rem;
 }
 
+.date-field {
+  margin-bottom: 0;
+}
+
+.label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.date-quick {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.mini-btn {
+  padding: 0.14rem 0.5rem;
+  font-size: 0.76rem;
+  font-weight: 500;
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.mini-btn[aria-pressed="true"] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .grid2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -530,15 +562,7 @@ label,
   background: var(--card);
   color: var(--muted);
   box-shadow: var(--shadow-sm);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-}
-
-.chip-wrap:hover .chip-del,
-.chip-wrap:focus-within .chip-del {
-  opacity: 1;
-  pointer-events: auto;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .chip-del:hover {
@@ -547,11 +571,10 @@ label,
   color: #fff;
 }
 
-@media (hover: none) {
-  .chip-del {
-    opacity: 0.9;
-    pointer-events: auto;
-  }
+.chip.manage-toggle[aria-pressed="true"] {
+  background: var(--expense-soft);
+  border-color: var(--expense);
+  color: var(--expense);
 }
 
 .chip:hover {
@@ -632,6 +655,7 @@ label,
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 12px;
+  cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -715,8 +739,16 @@ label,
   grid-template-columns: 6rem 1fr auto;
   gap: 0.7rem;
   align-items: center;
-  margin: 0.55rem 0;
+  margin: 0.25rem 0;
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
   font-size: 0.9rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.stat-row:hover {
+  background: var(--surface);
 }
 
 .stat-cat {
@@ -773,8 +805,14 @@ label,
   display: grid;
   gap: 0.35rem;
   justify-items: center;
-  padding-bottom: 0.45rem;
+  padding: 0.25rem 0 0.45rem;
   border-radius: 8px 8px 0 0;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.trend .col:hover {
+  background: var(--surface);
 }
 
 .trend .col.active {
@@ -948,19 +986,23 @@ footer {
   }
 
   .cards {
-    grid-template-columns: 1fr;
-    gap: 0.65rem;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.55rem;
+  }
+
+  .card.balance {
+    grid-column: 1 / -1;
   }
 
   .card {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.85rem 1rem;
+    padding: 0.7rem 0.9rem;
   }
 
   .card strong {
-    font-size: 1.35rem;
+    font-size: 1.25rem;
     margin-top: 0;
   }
 

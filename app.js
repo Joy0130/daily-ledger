@@ -11,15 +11,18 @@ const $ = (id) => document.getElementById(id);
 const money = (n) => (n < 0 ? "-$" : "$") +
   Math.abs(n).toLocaleString("zh-TW", { maximumFractionDigits: 2 });
 const pad = (n) => String(n).padStart(2, "0");
-const todayStr = () => {
+const dateWithOffset = (days = 0) => {
   const d = new Date();
+  d.setDate(d.getDate() + days);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
+const todayStr = () => dateWithOffset(0);
 const monthOf = (dateStr) => dateStr.slice(0, 7);
 
 let state = load();
 let currentMonth = todayStr().slice(0, 7);
 let editingId = null;
+let managingCategories = false;
 
 function load() {
   try {
@@ -62,12 +65,21 @@ function renderCategoryChips() {
   const selected = $("category").value;
   const isCustom = !$("customCategory").hidden;
   const canDel = state.categories[type].length > 1;
+  if (!canDel) managingCategories = false;
   $("categoryChips").innerHTML = state.categories[type].map((c) => {
     const chip = `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${!isCustom && selected === c}">${esc(c)}</button>`;
-    return canDel
+    return canDel && managingCategories
       ? `<span class="chip-wrap">${chip}<button type="button" class="chip-del" data-del-cat="${esc(c)}" aria-label="刪除分類 ${esc(c)}" title="刪除分類">×</button></span>`
       : chip;
-  }).join("") + `<button type="button" class="chip custom-toggle" data-custom="1" aria-pressed="${isCustom}">+ 自訂</button>`;
+  }).join("") +
+    `<button type="button" class="chip custom-toggle" data-custom="1" aria-pressed="${isCustom}">+ 自訂</button>` +
+    (canDel ? `<button type="button" class="chip manage-toggle" data-manage-cat="1" aria-pressed="${managingCategories}">${managingCategories ? "完成" : "管理"}</button>` : "");
+}
+
+function updateDateQuickButtons() {
+  const val = $("date").value;
+  $("dateToday").setAttribute("aria-pressed", String(val === dateWithOffset(0)));
+  $("dateYesterday").setAttribute("aria-pressed", String(val === dateWithOffset(-1)));
 }
 
 function monthTxs() {
@@ -75,6 +87,7 @@ function monthTxs() {
 }
 function render() {
   $("monthInput").value = currentMonth;
+  $("thisMonth").hidden = currentMonth === todayStr().slice(0, 7);
   fillCategoryOptions();
   const txs = monthTxs();
   const income = txs.filter((t) => t.type === "income")
@@ -110,7 +123,8 @@ function renderList(txs) {
     (!q || t.note.toLowerCase().includes(q) ||
       t.category.toLowerCase().includes(q)))
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-  $("emptyState").hidden = rows.length > 0;
+  $("emptyState").hidden = txs.length > 0;
+  $("filterEmptyState").hidden = !(txs.length > 0 && rows.length === 0);
   const net = rows.reduce((s, t) => s + (t.type === "income" ? t.amount : -t.amount), 0);
   $("listSummary").textContent = rows.length
     ? `${rows.length} 筆 · 淨額 ${net >= 0 ? "+" : ""}${money(net)}` : "";
@@ -131,7 +145,7 @@ function renderList(txs) {
         </div>
         <ul class="tx-list">
           ${items.map((t) => `
-            <li class="tx">
+            <li class="tx" data-row-edit="${t.id}" title="點擊編輯">
               <div class="main">
                 <div class="cat">${esc(t.category)}</div>
                 ${t.note ? `<div class="meta">${esc(t.note)}</div>` : ""}
@@ -161,7 +175,7 @@ function renderStats(txs) {
     const base = typeTotals[r.type] || 1;
     const pct = Math.round((r.total / base) * 100);
     return `
-    <div class="stat-row">
+    <div class="stat-row" data-stat-type="${r.type}" data-stat-cat="${esc(r.category)}" title="點擊查看「${esc(r.category)}」明細">
       <span class="stat-cat" title="${esc(r.category)}">${esc(r.category)}</span>
       <div class="bar ${r.type}"><i style="width:${(r.total / max) * 100}%"></i></div>
       <span class="val"><span class="pct">${pct}%</span>${r.type === "income" ? "+" : "-"}${money(r.total)}</span>
@@ -183,7 +197,7 @@ function renderTrend() {
   }
   const max = Math.max(1, ...cols.flatMap((c) => [c.income, c.expense]));
   $("trend").innerHTML = cols.map((c) => `
-    <div class="col${c.key === currentMonth ? " active" : ""}"><div class="bars">
+    <div class="col${c.key === currentMonth ? " active" : ""}" data-month="${c.key}" title="點擊切換到 ${c.key}"><div class="bars">
       <div class="b inc" title="${c.key} 收入 ${money(c.income)}" style="height:${(c.income / max) * 110}px"></div>
       <div class="b exp" title="${c.key} 支出 ${money(c.expense)}" style="height:${(c.expense / max) * 110}px"></div>
     </div><span class="lab">${c.key.slice(2)}</span></div>`).join("");
@@ -202,9 +216,11 @@ function showToast(msg, onUndo) {
 
 function resetForm() {
   editingId = null;
+  managingCategories = false;
   $("txForm").reset();
   document.querySelector('input[name="type"][value="expense"]').checked = true;
   $("date").value = todayStr();
+  updateDateQuickButtons();
   $("customCategory").hidden = true;
   $("formTitle").textContent = "記一筆";
   $("submitBtn").textContent = "新增";
@@ -216,6 +232,11 @@ function resetForm() {
 $("categoryChips").addEventListener("click", (e) => {
   const btn = e.target.closest("button");
   if (!btn) return;
+  if (btn.dataset.manageCat) {
+    managingCategories = !managingCategories;
+    renderCategoryChips();
+    return;
+  }
   if (btn.dataset.delCat) {
     const type = formType();
     const cat = btn.dataset.delCat;
@@ -272,8 +293,9 @@ $("txForm").addEventListener("submit", (e) => {
 });
 $("txList").addEventListener("click", (e) => {
   const btn = e.target.closest("button");
-  if (!btn) return;
-  const editId = btn.dataset.edit, delId = btn.dataset.del;
+  const row = e.target.closest("[data-row-edit]");
+  const editId = btn ? btn.dataset.edit : row && row.dataset.rowEdit;
+  const delId = btn && btn.dataset.del;
   if (editId) {
     const t = state.transactions.find((x) => x.id === editId);
     if (!t) return;
@@ -282,6 +304,7 @@ $("txList").addEventListener("click", (e) => {
     $("customCategory").hidden = true;
     fillCategoryOptions();
     $("amount").value = t.amount; $("date").value = t.date;
+    updateDateQuickButtons();
     $("category").value = t.category; $("customCategory").value = "";
     renderCategoryChips();
     $("note").value = t.note;
@@ -312,10 +335,23 @@ document.addEventListener("keydown", (e) => {
 $("cancelEdit").addEventListener("click", resetForm);
 document.querySelectorAll('input[name="type"]').forEach((r) =>
   r.addEventListener("change", () => {
+    managingCategories = false;
     $("customCategory").hidden = true;
     $("customCategory").value = "";
     fillCategoryOptions();
   }));
+document.querySelectorAll("[data-date-offset]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    $("date").value = dateWithOffset(Number(btn.dataset.dateOffset));
+    updateDateQuickButtons();
+  }));
+$("date").addEventListener("input", updateDateQuickButtons);
+$("clearFilters").addEventListener("click", () => {
+  $("search").value = "";
+  $("filterType").value = "";
+  $("filterCategory").value = "";
+  render();
+});
 ["search", "filterType", "filterCategory"].forEach((id) =>
   $(id).addEventListener("input", render));
 function shiftMonth(delta) {
@@ -373,8 +409,8 @@ $("importJson").addEventListener("change", async (e) => {
     if (!validBackup(data)) throw new Error("格式不符");
     if (!confirm("匯入將覆蓋目前全部資料，確定嗎？")) return;
     state = data; save(); resetForm(); render();
-    alert("匯入完成。");
-  } catch (err) { alert("匯入失敗：檔案格式不正確。"); }
+    showToast("匯入完成。");
+  } catch (err) { showToast("匯入失敗：檔案格式不正確。"); }
   e.target.value = "";
 });
 $("clearAll").addEventListener("click", () => {
@@ -424,6 +460,22 @@ render();
     });
   });
   $("syncBadge").addEventListener("click", () => selectTab($("tab-settings"), true));
+  $("categoryStats").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-stat-cat]");
+    if (!row) return;
+    $("filterType").value = row.dataset.statType || "";
+    $("filterCategory").value = row.dataset.statCat || "";
+    selectTab($("tab-ledger"), false);
+    render();
+    showToast(`已篩選分類：${row.dataset.statCat}`);
+  });
+  $("trend").addEventListener("click", (e) => {
+    const col = e.target.closest("[data-month]");
+    if (!col) return;
+    currentMonth = col.dataset.month;
+    render();
+    showToast(`已切換到 ${currentMonth}`);
+  });
 })();
 
 /* ---------- GitHub Gist 同步 ----------
@@ -558,7 +610,7 @@ async function pushToGist(manual) {
   } catch (err) {
     syncCfg.pending = true; saveSyncCfg();
     setSyncStatus(`同步失敗，資料已保留在本機，稍後會再試：${err.message}`, "err");
-    if (manual) alert("同步失敗：" + err.message);
+    if (manual) showToast("同步失敗：" + err.message);
   } finally { syncing = false; }
 }
 async function pullFromGist(manual) {
@@ -585,7 +637,7 @@ async function pullFromGist(manual) {
     setSyncStatus(`已從 Gist 載入最新資料（${syncCfg.lastSyncedAt}）。`, "ok");
   } catch (err) {
     setSyncStatus(`從 Gist 載入失敗，先使用本機快取：${err.message}`, "err");
-    if (manual) alert("載入失敗：" + err.message);
+    if (manual) showToast("載入失敗：" + err.message);
   } finally { syncing = false; }
 }
 
@@ -598,7 +650,7 @@ async function findExistingGist() {
 async function connectGist() {
   const token = $("gistToken").value.trim();
   const gistId = $("gistId").value.trim();
-  if (!token) { alert("請先貼上 GitHub token，或匯入 .env 檔。"); return; }
+  if (!token) { showToast("請先貼上 GitHub token，或匯入 .env 檔。"); return; }
   syncCfg = { ...syncCfg, token, gistId: gistId || syncCfg.gistId || "" };
   saveSyncCfg();
   setSyncStatus("連線中…");
@@ -642,7 +694,7 @@ async function connectGist() {
     setSyncStatus("連線成功，已載入 Gist 上的帳本。", "ok");
   } catch (err) {
     setSyncStatus(`連線失敗：${err.message}`, "err");
-    alert("連線失敗：" + err.message);
+    showToast("連線失敗：" + err.message);
   }
 }
 function disconnectGist() {
@@ -673,12 +725,12 @@ $("importEnv").addEventListener("change", async (e) => {
   try {
     const env = parseEnv(await file.text());
     const token = env.GITHUB_TOKEN || "";
-    if (!token) { alert(".env 裡找不到 GITHUB_TOKEN，請確認已填寫。"); return; }
+    if (!token) { showToast(".env 裡找不到 GITHUB_TOKEN，請確認已填寫。"); return; }
     $("gistToken").value = token;
     if (env.GIST_ID) $("gistId").value = env.GIST_ID;
     setSyncStatus("已匯入 .env 設定，連線中…");
     await connectGist();
-  } catch (err) { alert("匯入 .env 失敗：" + err.message); }
+  } catch (err) { showToast("匯入 .env 失敗：" + err.message); }
   e.target.value = "";
 });
 $("connectGist").addEventListener("click", connectGist);
