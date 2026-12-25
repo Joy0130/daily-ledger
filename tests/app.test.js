@@ -17,7 +17,7 @@ function panelHtml(name) {
 }
 
 /* 只模擬 app.js 會用到的 DOM 功能；元素來自真正的 index.html。 */
-function openApp(transactions = [], { storage = {}, alerts = [] } = {}) {
+function openApp(transactions = [], { storage = {} } = {}) {
   const byId = {};
   const makeElement = (id = "", attrs = {}) => ({
     id, attrs, value: "", textContent: "", innerHTML: "", dataset: {}, listeners: {},
@@ -55,7 +55,7 @@ function openApp(transactions = [], { storage = {}, alerts = [] } = {}) {
       getItem: (k) => storage[k] ?? null,
       setItem: (k, v) => { storage[k] = v; },
     },
-    confirm: () => true, alert: (msg) => alerts.push(msg),
+    confirm: () => true,
     structuredClone, setTimeout: () => 0, clearTimeout() { },
   });
   return byId;
@@ -154,23 +154,23 @@ test("匯入壞檔案會失敗，原本的帳本完全不變", async () => {
     "整份是 null": null,
   };
   for (const [name, data] of Object.entries(badFiles)) {
-    const storage = {}, alerts = [];
-    const el = openApp([tx("a", "2026-05-01", 100)], { storage, alerts });
+    const storage = {};
+    const el = openApp([tx("a", "2026-05-01", 100)], { storage });
     setMonth(el, "2026-05");
     const before = storage["daily-ledger-v1"];
     await importFile(el, data);
-    assert.match(alerts.join(), /匯入失敗/, name);
+    assert.match(el.toastMsg.textContent, /匯入失敗/, name);
     assert.equal(storage["daily-ledger-v1"], before, name);
     assert.match(el.categoryStats.innerHTML, /\$100/, name);
   }
 });
 
 test("匯入正確的備份會成功並更新圖表", async () => {
-  const storage = {}, alerts = [];
-  const el = openApp([], { storage, alerts });
+  const storage = {};
+  const el = openApp([], { storage });
   await importFile(el, { transactions: [tx("帳-1", "2026-05-02", 80.5)], categories });
   setMonth(el, "2026-05");
-  assert.deepEqual(alerts, ["匯入完成。"]);
+  assert.equal(el.toastMsg.textContent, "匯入完成。");
   assert.match(storage["daily-ledger-v1"], /80\.5/);
   assert.match(el.categoryStats.innerHTML, /\$80\.5/);
 });

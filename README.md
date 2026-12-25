@@ -16,8 +16,22 @@ app.js         ← 記帳與 Gist 同步邏輯（相對路徑載入）
 .gitignore     ← 已包含 .env，避免把 token 誤提交到 GitHub
 README.md      ← 本說明
 docs/specs/    ← 功能規格
-tests/         ← 自動測試（執行 `node --test`，不需安裝套件）
+tests/         ← 自動測試（含真實瀏覽器操作）
+.githooks/     ← 推送前自動跑測試，沒過就不會推送
+package.json   ← 只給測試用；網頁本身不需要安裝任何東西
 ```
+
+## 測試
+
+每台開發電腦先設定一次（`npm install` 也會啟用推送前檢查）：
+
+```
+npm install
+npx playwright install chromium
+```
+
+之後執行 `npm test`；`git push` 時也會自動執行。
+修正問題時，請先在 `tests/` 加一個會失敗的測試，再改程式。
 
 ## 部署到 GitHub Pages
 

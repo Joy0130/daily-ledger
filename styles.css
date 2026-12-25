@@ -308,6 +308,7 @@ select:focus {
 
 .tabpanels {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tabpanels > [role="tabpanel"] {
@@ -329,13 +330,17 @@ select:focus {
 }
 
 /* ---------- Summary Cards ---------- */
+/* 金額太長、並排放不下時，卡片會自動換行，不會擠壞文字。 */
 .cards {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.9rem;
 }
 
 .card {
+  flex: 1 1 0;
+  min-width: max-content;
+  white-space: nowrap;
   position: relative;
   overflow: hidden;
   background: var(--card);
@@ -387,6 +392,10 @@ select:focus {
 }
 
 /* ---------- Panels & Form ---------- */
+#listPanel {
+  scroll-margin-top: 7.5rem;
+}
+
 .panel {
   background: var(--card);
   border: 1px solid var(--line);
@@ -734,12 +743,27 @@ label,
   align-items: start;
 }
 
+.analytics-grid > .panel {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+/* 每列共用同一組欄寬（subgrid），長條底框才會一樣長、可以互相比較。 */
+#categoryStats {
+  display: grid;
+  grid-template-columns: fit-content(14rem) minmax(0, 1fr) auto;
+  gap: 0.25rem 0.7rem;
+}
+
+#categoryStats .empty {
+  grid-column: 1 / -1;
+}
+
 .stat-row {
   display: grid;
-  grid-template-columns: 6rem 1fr auto;
-  gap: 0.7rem;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  margin: 0.25rem 0;
   padding: 0.35rem 0.45rem;
   border-radius: 8px;
   font-size: 0.9rem;
@@ -751,10 +775,28 @@ label,
   background: var(--surface);
 }
 
+/* 卡片窄的時候：名稱與金額在上，長條在下並用滿整行。 */
+@container (max-width: 440px) {
+  .stat-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.35rem 0.7rem;
+  }
+
+  .stat-row .bar {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (pointer: coarse) {
+  .stat-row {
+    min-height: 44px;
+  }
+}
+
 .stat-cat {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 500;
 }
 
@@ -793,10 +835,11 @@ label,
 
 .trend {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  --chart-height: 150px;
+  --bar-width: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.5rem;
   align-items: end;
-  min-height: 155px;
   padding-top: 0.5rem;
   border-bottom: 1px solid var(--line);
 }
@@ -823,11 +866,11 @@ label,
   display: flex;
   gap: 4px;
   align-items: flex-end;
-  height: 110px;
+  height: var(--chart-height);
 }
 
 .trend .b {
-  width: 14px;
+  width: var(--bar-width);
   border-radius: 4px 4px 0 0;
   min-height: 3px;
   transition: height 0.25s ease, opacity 0.15s ease;
@@ -846,6 +889,7 @@ label,
 }
 
 .trend .lab {
+  white-space: nowrap;
   font-size: 0.78rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -959,9 +1003,31 @@ footer {
   font-size: 0.84rem;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-width: 900px) and (orientation: portrait) {
   .analytics-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 直拿的平板：圖表佔滿整行，柱子跟著加大。 */
+@media (min-width: 641px) and (max-width: 900px) and (orientation: portrait) {
+  .trend {
+    --chart-height: 220px;
+    --bar-width: 24px;
+  }
+}
+
+/* 電腦：只加寬儀表板，頁籤留在原位。 */
+@media (min-width: 1100px) {
+  .analytics-grid {
+    width: min(1280px, 100vw - 3rem);
+    margin-left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .trend {
+    --chart-height: 240px;
+    --bar-width: 24px;
   }
 }
 
@@ -986,18 +1052,18 @@ footer {
   }
 
   .cards {
-    grid-template-columns: 1fr 1fr;
     gap: 0.55rem;
   }
 
   .card.balance {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
 
   .card {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 0.6rem;
     padding: 0.7rem 0.9rem;
   }
 
@@ -1011,12 +1077,21 @@ footer {
     grid-template-columns: 1fr;
   }
 
-  .stat-row {
-    grid-template-columns: 5rem 1fr auto;
+  .trend {
+    gap: 0.25rem;
   }
 
   .tx {
+    flex-wrap: wrap;
     padding: 0.65rem 0.75rem;
+  }
+
+  .tx .main {
+    flex-basis: 5rem;
+  }
+
+  .tx .ops {
+    margin-left: auto;
   }
 
   .tx .ops button {

@@ -23,6 +23,7 @@ let state = load();
 let currentMonth = todayStr().slice(0, 7);
 let editingId = null;
 let managingCategories = false;
+let editBaseline = "";
 
 function load() {
   try {
@@ -44,9 +45,23 @@ function esc(s) {
 function formType() {
   return document.querySelector('input[name="type"]:checked').value;
 }
+/* 編輯中的紀錄若用了已刪除的分類，仍要列出來，否則無法儲存。 */
+function categoryChoices(type) {
+  const cats = state.categories[type];
+  const t = editingId && state.transactions.find((x) => x.id === editingId);
+  return t && t.type === type && !cats.includes(t.category) ? [...cats, t.category] : cats;
+}
+function formValues() {
+  return JSON.stringify([formType(), $("amount").value, $("date").value, $("category").value,
+    $("customCategory").value.trim(), $("note").value.trim()]);
+}
+function hasUnsavedInput() {
+  if (editingId) return formValues() !== editBaseline;
+  return Boolean($("amount").value || $("note").value.trim() || $("customCategory").value.trim());
+}
 function fillCategoryOptions() {
   const type = formType();
-  const cats = state.categories[type];
+  const cats = categoryChoices(type);
   const prevCat = $("category").value;
   $("category").innerHTML = cats
     .map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
@@ -66,9 +81,9 @@ function renderCategoryChips() {
   const isCustom = !$("customCategory").hidden;
   const canDel = state.categories[type].length > 1;
   if (!canDel) managingCategories = false;
-  $("categoryChips").innerHTML = state.categories[type].map((c) => {
+  $("categoryChips").innerHTML = categoryChoices(type).map((c) => {
     const chip = `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${!isCustom && selected === c}">${esc(c)}</button>`;
-    return canDel && managingCategories
+    return canDel && managingCategories && state.categories[type].includes(c)
       ? `<span class="chip-wrap">${chip}<button type="button" class="chip-del" data-del-cat="${esc(c)}" aria-label="刪除分類 ${esc(c)}" title="刪除分類">×</button></span>`
       : chip;
   }).join("") +
@@ -175,7 +190,7 @@ function renderStats(txs) {
     const base = typeTotals[r.type] || 1;
     const pct = Math.round((r.total / base) * 100);
     return `
-    <div class="stat-row" data-stat-type="${r.type}" data-stat-cat="${esc(r.category)}" title="點擊查看「${esc(r.category)}」明細">
+    <div class="stat-row" data-stat-type="${r.type}" data-stat-cat="${esc(r.category)}" role="button" tabindex="0" title="點擊查看「${esc(r.category)}」明細">
       <span class="stat-cat" title="${esc(r.category)}">${esc(r.category)}</span>
       <div class="bar ${r.type}"><i style="width:${(r.total / max) * 100}%"></i></div>
       <span class="val"><span class="pct">${pct}%</span>${r.type === "income" ? "+" : "-"}${money(r.total)}</span>
@@ -197,9 +212,10 @@ function renderTrend() {
   }
   const max = Math.max(1, ...cols.flatMap((c) => [c.income, c.expense]));
   $("trend").innerHTML = cols.map((c) => `
-    <div class="col${c.key === currentMonth ? " active" : ""}" data-month="${c.key}" title="點擊切換到 ${c.key}"><div class="bars">
-      <div class="b inc" title="${c.key} 收入 ${money(c.income)}" style="height:${(c.income / max) * 110}px"></div>
-      <div class="b exp" title="${c.key} 支出 ${money(c.expense)}" style="height:${(c.expense / max) * 110}px"></div>
+    <div class="col${c.key === currentMonth ? " active" : ""}" data-month="${c.key}" role="button" tabindex="0"
+      aria-label="切換到 ${c.key}，收入 ${money(c.income)}，支出 ${money(c.expense)}" title="點擊切換到 ${c.key}"><div class="bars">
+      <div class="b inc" title="${c.key} 收入 ${money(c.income)}" style="height:${(c.income / max) * 100}%"></div>
+      <div class="b exp" title="${c.key} 支出 ${money(c.expense)}" style="height:${(c.expense / max) * 100}%"></div>
     </div><span class="lab">${c.key.slice(2)}</span></div>`).join("");
 }
 
@@ -271,8 +287,9 @@ $("txForm").addEventListener("submit", (e) => {
   const amount = Number($("amount").value);
   const custom = $("customCategory").hidden ? "" : $("customCategory").value.trim();
   const category = custom || $("category").value;
-  if (!(amount > 0) || !category || !$("date").value) return;
-  if (!state.categories[type].includes(category)) state.categories[type].push(category);
+  if (!category) { showToast("請先選擇或輸入分類。"); return; }
+  if (!(amount > 0) || !$("date").value) { showToast("請填寫正確的金額與日期。"); return; }
+  if (custom && !state.categories[type].includes(custom)) state.categories[type].push(custom);
   const data = {
     type, amount, category, date: $("date").value,
     note: $("note").value.trim()
@@ -296,7 +313,13 @@ $("txList").addEventListener("click", (e) => {
   const row = e.target.closest("[data-row-edit]");
   const editId = btn ? btn.dataset.edit : row && row.dataset.rowEdit;
   const delId = btn && btn.dataset.del;
+  if (!btn && row) {
+    const sel = window.getSelection();
+    if (!sel.isCollapsed && row.contains(sel.anchorNode)) return;
+  }
   if (editId) {
+    if (editId === editingId) { $("amount").focus(); return; }
+    if (hasUnsavedInput() && !confirm("表單裡有還沒儲存的內容，要放棄嗎？")) return;
     const t = state.transactions.find((x) => x.id === editId);
     if (!t) return;
     editingId = t.id;
@@ -308,6 +331,7 @@ $("txList").addEventListener("click", (e) => {
     $("category").value = t.category; $("customCategory").value = "";
     renderCategoryChips();
     $("note").value = t.note;
+    editBaseline = formValues();
     $("formTitle").textContent = "編輯紀錄";
     $("submitBtn").textContent = "儲存";
     $("cancelEdit").hidden = false;
@@ -463,10 +487,13 @@ render();
   $("categoryStats").addEventListener("click", (e) => {
     const row = e.target.closest("[data-stat-cat]");
     if (!row) return;
+    $("search").value = "";
     $("filterType").value = row.dataset.statType || "";
     $("filterCategory").value = row.dataset.statCat || "";
     selectTab($("tab-ledger"), false);
     render();
+    $("listPanel").focus({ preventScroll: true });
+    $("listPanel").scrollIntoView({ block: "start" });
     showToast(`已篩選分類：${row.dataset.statCat}`);
   });
   $("trend").addEventListener("click", (e) => {
@@ -474,8 +501,16 @@ render();
     if (!col) return;
     currentMonth = col.dataset.month;
     render();
+    $("trend").querySelector(`[data-month="${currentMonth}"]`).focus();
     showToast(`已切換到 ${currentMonth}`);
   });
+  ["categoryStats", "trend"].forEach((id) =>
+    $(id).addEventListener("keydown", (e) => {
+      const target = e.target.closest('[role="button"]');
+      if (!target || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      target.click();
+    }));
 })();
 
 /* ---------- GitHub Gist 同步 ----------

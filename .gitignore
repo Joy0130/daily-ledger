@@ -2,3 +2,6 @@
 .env
 .env.*
 !.env.example
+
+# 測試工具（npm install 產生）
+node_modules/
