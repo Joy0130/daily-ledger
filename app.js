@@ -737,6 +737,7 @@ function disconnectGist() {
   syncCfg = {};
   localStorage.removeItem(SYNC_KEY);
   $("gistToken").value = ""; $("gistId").value = "";
+  updateSyncButtons();
   setSyncStatus("已解除連線，資料只存在這台裝置。", "warn");
 }
 
@@ -763,11 +764,20 @@ $("importEnv").addEventListener("change", async (e) => {
     if (!token) { showToast(".env 裡找不到 GITHUB_TOKEN，請確認已填寫。"); return; }
     $("gistToken").value = token;
     if (env.GIST_ID) $("gistId").value = env.GIST_ID;
+    updateSyncButtons();
     setSyncStatus("已匯入 .env 設定，連線中…");
     await connectGist();
   } catch (err) { showToast("匯入 .env 失敗：" + err.message); }
   e.target.value = "";
 });
+/* token 與 Gist ID 都空白時，藏起「立即同步」「解除連線」，避免誤按 */
+function updateSyncButtons() {
+  const empty = !$("gistToken").value.trim() && !$("gistId").value.trim();
+  $("syncNow").hidden = empty;
+  $("disconnectGist").hidden = empty;
+}
+$("gistToken").addEventListener("input", updateSyncButtons);
+$("gistId").addEventListener("input", updateSyncButtons);
 $("connectGist").addEventListener("click", connectGist);
 $("syncNow").addEventListener("click", () =>
   syncCfg.pending ? pushToGist(true) : pullFromGist(true));
@@ -777,6 +787,7 @@ window.addEventListener("online", () => { if (syncCfg.pending) pushToGist(false)
 (function initSync() {
   if (syncCfg.token) $("gistToken").value = syncCfg.token;
   if (syncCfg.gistId) $("gistId").value = syncCfg.gistId;
+  updateSyncButtons();
   if (gistConfigured()) {
     setSyncStatus(syncCfg.pending
       ? "有未同步的本機修改，正在同步…" : "已設定 Gist 同步，載入最新資料中…");

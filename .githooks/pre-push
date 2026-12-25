@@ -2,7 +2,7 @@
 # 推上 GitHub（= 更新網站）之前先跑測試；沒過就不推。
 cd "$(git rev-parse --show-toplevel)" || exit 1
 if [ ! -d node_modules/playwright ]; then
-  echo "還沒裝測試工具，請先執行：npm install && npx playwright install chromium" >&2
+  echo "還沒裝測試工具，請先執行：npm install（另需安裝 Google Chrome）" >&2
   exit 1
 fi
 npm test || { echo "測試沒過，已停止推送。" >&2; exit 1; }

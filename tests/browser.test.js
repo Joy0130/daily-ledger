@@ -15,7 +15,8 @@ const sample = [tx("a", "餐飲", 120, "午餐便當"), tx("b", "交通", 60, "�
 const categories = { expense: ["餐飲", "交通", "購物"], income: ["薪資"] };
 
 let browser;
-before(async () => { browser = await chromium.launch(); });
+/* 用電腦上已裝的 Google Chrome，不另外下載 playwright 的瀏覽器 */
+before(async () => { browser = await chromium.launch({ channel: "chrome" }); });
 after(async () => { await browser?.close(); });
 
 async function openPage(t, { transactions = sample, cats = categories, width = 1200, height = 800, touch = false, acceptDialogs = true } = {}) {
@@ -229,4 +230,36 @@ test("電腦上儀表板會加寬、趨勢圖會加高，頁籤位置不會跳�
   const before = await page.locator("#tab-ledger").boundingBox();
   await page.click("#tab-ledger");
   assert.equal((await page.locator("#tab-ledger").boundingBox()).x, before.x);
+});
+
+test("設定頁 token 與 Gist ID 都空白時，不顯示立即同步與解除連線", async (t) => {
+  const page = await openPage(t);
+  await page.click("#tab-settings");
+  const buttons = ["#syncNow", "#disconnectGist"];
+  for (const b of buttons) assert.equal(await page.isVisible(b), false);
+  await page.fill("#gistId", "abc");
+  for (const b of buttons) assert.equal(await page.isVisible(b), true);
+  await page.fill("#gistId", "  ");
+  for (const b of buttons) assert.equal(await page.isVisible(b), false);
+  await page.fill("#gistToken", "ghp_fake");
+  for (const b of buttons) assert.equal(await page.isVisible(b), true);
+});
+
+test("已連線時顯示同步按鈕，解除連線後隱藏", async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  await context.route(/^https?:/, (route) => route.abort());
+  await context.addInitScript(() => {
+    if (sessionStorage.getItem("seeded")) return;
+    sessionStorage.setItem("seeded", "1");
+    localStorage.setItem("daily-ledger-sync-v1", JSON.stringify({ token: "ghp_fake", gistId: "g1" }));
+  });
+  const page = await context.newPage();
+  page.on("dialog", (d) => d.accept());
+  await page.goto(pageUrl);
+  await page.click("#tab-settings");
+  assert.equal(await page.isVisible("#disconnectGist"), true);
+  await page.click("#disconnectGist");
+  assert.equal(await page.isVisible("#syncNow"), false);
+  assert.equal(await page.isVisible("#disconnectGist"), false);
 });
