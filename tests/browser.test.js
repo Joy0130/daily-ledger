@@ -263,3 +263,21 @@ test("已連線時顯示同步按鈕，解除連線後隱藏", async (t) => {
   assert.equal(await page.isVisible("#syncNow"), false);
   assert.equal(await page.isVisible("#disconnectGist"), false);
 });
+
+test("資料管理只顯示匯出與匯入，點匯出才選格式並下載", async (t) => {
+  const page = await openPage(t);
+  await page.click("#tab-settings");
+  assert.equal(await page.isVisible("#exportJson"), false);
+  assert.equal(await page.isVisible("#exportCsv"), false);
+  await page.click("#exportMenu summary");
+  assert.equal(await page.isVisible("#exportCsv"), true);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#exportCsv")]);
+  assert.equal(download.suggestedFilename(), "transactions.csv");
+  assert.equal(await page.isVisible("#exportCsv"), false);
+  await page.click("#exportMenu summary");
+  await page.click("#panel-settings h2");
+  assert.equal(await page.isVisible("#exportJson"), false);
+  await page.click("#exportMenu summary");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.isVisible("#exportJson"), false);
+});

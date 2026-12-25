@@ -152,9 +152,14 @@
             <p class="hint">本機 localStorage 會保留一份快取：沒網路或同步失敗時資料不會遺失，
               恢復連線後會自動再同步。換裝置前也建議匯出 JSON 備份。</p>
             <div class="actions">
-              <button type="button" id="exportJson" class="ghost">匯出 JSON 備份</button>
-              <button type="button" id="exportCsv" class="ghost">匯出 CSV</button>
-              <label class="file-btn">匯入 JSON<input id="importJson" type="file" accept="application/json,.json"
+              <details class="menu" id="exportMenu">
+                <summary class="file-btn">匯出 ▾</summary>
+                <div class="menu-list">
+                  <button type="button" id="exportJson">JSON 備份（可再匯入）</button>
+                  <button type="button" id="exportCsv">CSV（試算表）</button>
+                </div>
+              </details>
+              <label class="file-btn" title="匯入 JSON 備份檔">匯入<input id="importJson" type="file" accept="application/json,.json"
                   hidden></label>
               <button type="button" id="clearAll" class="danger">清除全部資料</button>
             </div>

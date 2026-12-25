@@ -400,6 +400,13 @@ function download(name, content, type) {
   a.click();
   URL.revokeObjectURL(a.href);
 }
+/* 匯出選單：選了格式、點選單外或按 Esc 就收起 */
+const exportMenu = $("exportMenu");
+exportMenu.addEventListener("click", (e) => { if (e.target.closest(".menu-list button")) exportMenu.open = false; });
+document.addEventListener("click", (e) => { if (!exportMenu.contains(e.target)) exportMenu.open = false; });
+exportMenu.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && exportMenu.open) { exportMenu.open = false; exportMenu.querySelector("summary").focus(); }
+});
 $("exportJson").addEventListener("click", () =>
   download("ledger-backup.json", JSON.stringify(state, null, 2), "application/json"));
 $("exportCsv").addEventListener("click", () => {
